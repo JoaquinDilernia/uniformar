@@ -4,7 +4,7 @@ import { usePersistentState } from '../../hooks/usePersistentState.js';
 import { Segmented } from '../../components/ui/Segmented.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Spinner } from '../../components/ui/Spinner.jsx';
-import { Field, Input } from '../../components/ui/Field.jsx';
+import { Field, Input, Select } from '../../components/ui/Field.jsx';
 import { useAnalyzeReport, useRefreshReport, useReport } from './api.js';
 import { ars, when } from './format.js';
 import { ReportText } from './ReportText.jsx';
@@ -28,9 +28,27 @@ export function periodRange(period, today = artToday()) {
   return { since: addDays(today, -6), until: today };
 }
 
+// Un mes puntual ('2026-10'): del 1 al último día, o hasta hoy si es el mes en curso
+export function monthRange(month, today = artToday()) {
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return { since: `${month}-01`, until: last < today ? last : today };
+}
+
+// Los últimos 12 meses, del más reciente al más viejo
+export function monthOptions(today = artToday()) {
+  const [y, m] = today.split('-').map(Number);
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    const value = d.toISOString().slice(0, 7);
+    const label = d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return { value, label: label.charAt(0).toUpperCase() + label.slice(1) };
+  });
+}
+
 const PERIODS = [
   { value: '7d', label: '7 días' }, { value: '30d', label: '30 días' }, { value: 'month', label: 'Este mes' },
-  { value: 'prev_month', label: 'Mes anterior' }, { value: 'custom', label: 'Elegir fechas' },
+  { value: 'prev_month', label: 'Mes anterior' }, { value: 'pick_month', label: 'Elegir mes' }, { value: 'custom', label: 'Elegir fechas' },
 ];
 const BREAKDOWNS = [
   { value: 'placement', label: 'Ubicación' }, { value: 'age', label: 'Edad' }, { value: 'gender', label: 'Género' },
@@ -43,8 +61,10 @@ const shortDate = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-AR', 
 export function Reports({ canEdit }) {
   const [period, setPeriod] = usePersistentState('ads-report-period', '7d');
   const [custom, setCustom] = useState(() => periodRange('30d'));
-  const range = period === 'custom' ? custom : periodRange(period);
-  const valid = range.since && range.until && range.since <= range.until && range.until <= artToday();
+  const [month, setMonth] = usePersistentState('ads-report-month', periodRange('prev_month').since.slice(0, 7));
+  const range = period === 'custom' ? custom : period === 'pick_month' ? monthRange(month) : periodRange(period);
+  const ordered = range.since && range.until && range.since <= range.until;
+  const valid = ordered && range.until <= artToday();
   const report = useReport(valid ? range : {});
   const refresh = useRefreshReport();
   const data = report.data?.report;
@@ -56,10 +76,19 @@ export function Reports({ canEdit }) {
           <Segmented label="Período" value={period} onChange={setPeriod} options={PERIODS} />
           <Button variant="ghost" size="sm" icon={RefreshCw} loading={refresh.isPending} disabled={!valid} onClick={() => refresh.mutate(range)}>Actualizar</Button>
         </div>
+        {period === 'pick_month' && (
+          <div className={s.dates}>
+            <Field label="Mes">
+              <Select value={month} onChange={(e) => setMonth(e.target.value)}>
+                {monthOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
+            </Field>
+          </div>
+        )}
         {period === 'custom' && (
           <div className={s.dates}>
-            <Field label="Desde"><Input type="date" value={custom.since} max={custom.until} onChange={(e) => setCustom({ ...custom, since: e.target.value })} /></Field>
-            <Field label="Hasta"><Input type="date" value={custom.until} min={custom.since} max={artToday()} onChange={(e) => setCustom({ ...custom, until: e.target.value })} /></Field>
+            <Field label="Desde"><Input type="date" value={custom.since} max={artToday()} onChange={(e) => setCustom({ ...custom, since: e.target.value })} /></Field>
+            <Field label="Hasta"><Input type="date" value={custom.until} max={artToday()} onChange={(e) => setCustom({ ...custom, until: e.target.value })} /></Field>
           </div>
         )}
         {data && (
@@ -70,7 +99,11 @@ export function Reports({ canEdit }) {
         )}
       </section>
 
-      {!valid && <div className={s.alert}><AlertTriangle size={18} aria-hidden /> Elegí un período que no termine en el futuro.</div>}
+      {!valid && (
+        <div className={s.alert}><AlertTriangle size={18} aria-hidden />
+          {ordered ? ' Elegí un período que no termine en el futuro.' : ' La fecha "Desde" tiene que ser anterior o igual a "Hasta".'}
+        </div>
+      )}
       {report.isLoading && valid && <div className={s.center}><Spinner size={24} label="Armando el reporte" /></div>}
       {report.error && <div className={s.alert}><AlertTriangle size={18} aria-hidden /> {report.error.message}</div>}
 
