@@ -106,6 +106,33 @@ export function decisionImpact(decisions, {
   });
 }
 
+// Foto grande o video de los anuncios del ranking (pocos), para el visor. Si Meta no da algo, queda la miniatura.
+export async function attachMedia(meta, ads) {
+  const fallback = (a) => ({ kind: 'image', imageUrl: a.thumbnail ?? null, videoUrl: null, previewUrl: null });
+  let info = new Map();
+  if (meta.getAdMedia && ads.length) {
+    try {
+      info = new Map((await meta.getAdMedia(ads.map((a) => a.id))).map((x) => [x.id, x]));
+    } catch {
+      info = new Map();
+    }
+  }
+  return Promise.all(ads.map(async (a) => {
+    const x = info.get(a.id);
+    if (!x) return { ...a, media: fallback(a) };
+    const c = x.creative ?? {};
+    const previewUrl = x.preview_shareable_link ?? null;
+    if (!c.video_id) return { ...a, media: { kind: 'image', imageUrl: c.image_url ?? c.thumbnail_url ?? a.thumbnail ?? null, videoUrl: null, previewUrl } };
+    let video = null;
+    try {
+      video = meta.getVideoSource ? await meta.getVideoSource(c.video_id) : null;
+    } catch {
+      video = null;
+    }
+    return { ...a, media: { kind: 'video', imageUrl: c.thumbnail_url ?? video?.picture ?? a.thumbnail ?? null, videoUrl: video?.source ?? null, previewUrl } };
+  }));
+}
+
 const TYPE_LABEL = { reel: 'Reels', post: 'Posts', carousel: 'Carruseles' };
 
 function organicTotals(posts) {
@@ -136,7 +163,7 @@ export function organicSummary(posts, { since, until }, previousRange) {
     previous: organicTotals(posts.filter(inRange(previousRange))),
     byType,
     top: [...current].sort((a, b) => engagement(b) - engagement(a) || (b.reach ?? 0) - (a.reach ?? 0)).slice(0, 5).map((p) => ({
-      id: p.id, type: p.type, caption: p.caption.slice(0, 140), thumbnail: p.thumbnail, permalink: p.permalink, date: artDate(new Date(p.timestamp)),
+      id: p.id, type: p.type, caption: p.caption.slice(0, 140), thumbnail: p.thumbnail, mediaUrl: p.mediaUrl ?? null, permalink: p.permalink, date: artDate(new Date(p.timestamp)),
       likes: p.likes, comments: p.comments, reach: p.reach,
       engagementRate: p.reach ? Number(((engagement(p) / p.reach) * 100).toFixed(1)) : null,
     })),
@@ -201,13 +228,17 @@ export async function buildReport(meta, { since, until }, { decisions = [], igUs
   for (const [id, rows] of adsetSeries) adsetSeries.set(id, fillDays(impactSince, today, rows));
   const accountDays = fillDays(impactSince, today, impactDays);
 
+  const { best, worst } = rank(adItems, cur.costPerConversation);
+  const withMedia = await attachMedia(meta, [...best, ...worst]);
+  const ranked = { best: withMedia.slice(0, best.length), worst: withMedia.slice(best.length) };
+
   return {
     generatedAt: now.toISOString(),
     range: { since, until, days },
     previousRange: { since: prevSince, until: prevUntil },
     totals: { current: cur, previous: summarizeRow(previous[0] ?? {}) },
     daily: accountDays.filter((d) => d.date >= since && d.date <= until),
-    ads: { ...rank(adItems, cur.costPerConversation), count: adItems.length },
+    ads: { ...ranked, count: adItems.length },
     adsets: { ...rank(adsetItems, cur.costPerConversation), all: adsetItems.sort((a, b) => b.conversations - a.conversations || b.spend - a.spend) },
     breakdowns,
     actions: decisionImpact(executed, { accountDays, adsetSeries, adsetNames, today }),

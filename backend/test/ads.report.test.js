@@ -7,12 +7,13 @@ import { buildReport, decisionImpact, groupBreakdown, organicSummary, rank } fro
 const conv = (n) => [{ action_type: CONVERSATION, value: String(n) }];
 
 // Meta falsa con datos por nivel, por día y por desglose
-function reportMeta({ failBreakdown } = {}) {
+function reportMeta({ failBreakdown, media } = {}) {
   const base = fakeMeta();
   const calls = [];
   return {
     ...base,
     calls,
+    ...media,
     getAds: async () => [{ id: 'a1', creative: { thumbnail_url: 'https://t/a1.jpg' }, effective_status: 'ACTIVE' }],
     async getInsights(level, since, until, opts = {}) {
       calls.push([level, since, until, opts]);
@@ -158,6 +159,44 @@ describe('cálculos del reporte', () => {
     expect(r.actions).toEqual([]);
     // sin igUserId no se consulta Instagram
     expect(r.organic).toBeNull();
+  });
+});
+
+describe('medios de los anuncios del reporte', () => {
+  const range = () => ({ since: daysAgo(6), until: artDate() });
+
+  it('los anuncios del ranking traen la foto grande o el video para el visor', async () => {
+    const asked = [];
+    const meta = reportMeta({ media: {
+      getAdMedia: async (ids) => { asked.push(...ids); return [
+        { id: 'a1', preview_shareable_link: 'https://fb.me/a1', creative: { image_url: 'https://big/a1.jpg', thumbnail_url: 'https://t/a1-1080.jpg' } },
+        { id: 'a3', creative: { video_id: 'v3', thumbnail_url: 'https://t/a3.jpg' } },
+      ]; },
+      getVideoSource: async (id) => ({ source: `https://video/${id}.mp4`, picture: 'https://t/v3.jpg' }),
+    } });
+    const r = await buildReport(meta, range());
+    expect(asked.sort()).toEqual(['a1', 'a2', 'a3']);
+    expect(r.ads.best[0].media).toEqual({ kind: 'image', imageUrl: 'https://big/a1.jpg', videoUrl: null, previewUrl: 'https://fb.me/a1' });
+    expect(r.ads.worst[0].media).toEqual({ kind: 'video', imageUrl: 'https://t/a3.jpg', videoUrl: 'https://video/v3.mp4', previewUrl: null });
+  });
+
+  it('si Meta no da el video, queda la portada; si no da nada, la miniatura', async () => {
+    const meta = reportMeta({ media: {
+      getAdMedia: async () => [{ id: 'a3', creative: { video_id: 'v3', thumbnail_url: 'https://t/a3.jpg' } }],
+      getVideoSource: async () => { throw new Error('Meta 10: permiso'); },
+    } });
+    const r = await buildReport(meta, range());
+    expect(r.ads.worst[0].media).toMatchObject({ kind: 'video', imageUrl: 'https://t/a3.jpg', videoUrl: null });
+    const failing = await buildReport(reportMeta({ media: { getAdMedia: async () => { throw new Error('Meta caído'); } } }), range());
+    expect(failing.ads.best[0].media).toEqual({ kind: 'image', imageUrl: 'https://t/a1.jpg', videoUrl: null, previewUrl: null });
+    // sin getAdMedia (cliente viejo) también arma la miniatura
+    expect((await buildReport(reportMeta(), range())).ads.best[0].media.imageUrl).toBe('https://t/a1.jpg');
+  });
+
+  it('los reels del orgánico llevan el video', () => {
+    const posts = [{ id: '1', type: 'reel', caption: 'x', thumbnail: 'https://t/1.jpg', mediaUrl: 'https://v/1.mp4', permalink: 'https://ig/1', timestamp: '2026-10-20T15:00:00+0000', likes: 1, comments: 0, reach: 10 }];
+    const o = organicSummary(posts, { since: '2026-10-16', until: '2026-10-22' }, { since: '2026-10-09', until: '2026-10-15' });
+    expect(o.top[0].mediaUrl).toBe('https://v/1.mp4');
   });
 });
 

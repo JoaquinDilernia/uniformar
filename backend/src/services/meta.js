@@ -57,6 +57,15 @@ export function createMetaClient({ accessToken, accountId, fetchFn = fetch, retr
     getCampaigns: () => list(`${accountId}/campaigns`, FIELDS.campaign),
     getAdsets: () => list(`${accountId}/adsets`, FIELDS.adset),
     getAds: () => list(`${accountId}/ads`, FIELDS.ad, 500),
+    // Para el visor del reporte: pocos anuncios de una vez, con foto grande, video y vista previa
+    async getAdMedia(ids) {
+      const json = await req('', { params: {
+        ids: ids.join(','),
+        fields: 'preview_shareable_link,creative.thumbnail_width(1080).thumbnail_height(1080){image_url,thumbnail_url,video_id}',
+      } });
+      return Object.values(json);
+    },
+    getVideoSource: (videoId) => req(videoId, { params: { fields: 'source,picture' } }),
     // since/until en YYYY-MM-DD (hora de la cuenta). daily=true parte por día; breakdowns parte por
     // ubicación, edad, etc. (con desglose no se pide alcance: Meta no lo da para todos, p. ej. por hora).
     async getInsights(level, since, until, { daily = false, breakdowns } = {}) {
@@ -142,6 +151,8 @@ export function createMetaClient({ accessToken, accountId, fetchFn = fetch, retr
           likes: m.like_count ?? 0,
           comments: m.comments_count ?? 0,
           reach,
+          // en un Reel/video media_url es el archivo: el visor lo reproduce (vence a las horas)
+          mediaUrl: m.media_type === 'VIDEO' ? (m.media_url ?? null) : null,
         };
       }));
     },

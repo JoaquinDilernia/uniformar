@@ -18,7 +18,7 @@ describe('posts de Instagram', () => {
     const fetchFn = fakeFetch((u) => {
       if (u.pathname.endsWith('/222/media')) {
         return { data: [
-          { id: 'm1', media_type: 'VIDEO', media_product_type: 'REELS', caption: 'Reel', thumbnail_url: 'https://t/1.jpg', permalink: 'https://ig/1', timestamp: '2026-10-10T10:00:00+0000', like_count: 40, comments_count: 3 },
+          { id: 'm1', media_type: 'VIDEO', media_product_type: 'REELS', caption: 'Reel', thumbnail_url: 'https://t/1.jpg', media_url: 'https://v/1.mp4', permalink: 'https://ig/1', timestamp: '2026-10-10T10:00:00+0000', like_count: 40, comments_count: 3 },
           { id: 'm2', media_type: 'CAROUSEL_ALBUM', media_product_type: 'FEED', media_url: 'https://t/2.jpg', permalink: 'https://ig/2', timestamp: '2026-10-09T10:00:00+0000' },
         ] };
       }
@@ -29,11 +29,32 @@ describe('posts de Instagram', () => {
     const meta = createMetaClient({ accessToken: 't', accountId: 'act_1', fetchFn, retryDelayMs: 0 });
     const posts = await meta.getIgMedia('222');
     expect(posts).toEqual([
-      { id: 'm1', type: 'reel', caption: 'Reel', thumbnail: 'https://t/1.jpg', permalink: 'https://ig/1', timestamp: '2026-10-10T10:00:00+0000', likes: 40, comments: 3, reach: 1200 },
-      { id: 'm2', type: 'carousel', caption: '', thumbnail: 'https://t/2.jpg', permalink: 'https://ig/2', timestamp: '2026-10-09T10:00:00+0000', likes: 0, comments: 0, reach: null },
+      { id: 'm1', type: 'reel', caption: 'Reel', thumbnail: 'https://t/1.jpg', permalink: 'https://ig/1', timestamp: '2026-10-10T10:00:00+0000', likes: 40, comments: 3, reach: 1200, mediaUrl: 'https://v/1.mp4' },
+      { id: 'm2', type: 'carousel', caption: '', thumbnail: 'https://t/2.jpg', permalink: 'https://ig/2', timestamp: '2026-10-09T10:00:00+0000', likes: 0, comments: 0, reach: null, mediaUrl: null },
     ]);
     expect(fetchFn.calls[0].url.searchParams.get('limit')).toBe('25');
     expect(fetchFn.calls.find((c) => c.url.pathname.endsWith('/m1/insights')).url.searchParams.get('metric')).toBe('reach');
+  });
+});
+
+describe('medios de anuncios para el visor', () => {
+  it('pide varios anuncios de una vez con miniatura grande y el archivo de un video', async () => {
+    const fetchFn = fakeFetch((u) => {
+      if (u.pathname.endsWith('/v23.0/') || u.pathname.endsWith('/v23.0')) {
+        return { a1: { id: 'a1', preview_shareable_link: 'https://fb.me/p1', creative: { video_id: 'v9', thumbnail_url: 'https://t/a1.jpg' } } };
+      }
+      if (u.pathname.endsWith('/v9')) return { source: 'https://video/v9.mp4', picture: 'https://t/v9.jpg' };
+      return {};
+    });
+    const meta = createMetaClient({ accessToken: 't', accountId: 'act_1', fetchFn, retryDelayMs: 0 });
+    const ads = await meta.getAdMedia(['a1', 'a2']);
+    expect(ads).toEqual([{ id: 'a1', preview_shareable_link: 'https://fb.me/p1', creative: { video_id: 'v9', thumbnail_url: 'https://t/a1.jpg' } }]);
+    const q = fetchFn.calls[0].url.searchParams;
+    expect(q.get('ids')).toBe('a1,a2');
+    expect(q.get('fields')).toContain('preview_shareable_link');
+    expect(q.get('fields')).toContain('video_id');
+    expect(await meta.getVideoSource('v9')).toEqual({ source: 'https://video/v9.mp4', picture: 'https://t/v9.jpg' });
+    expect(fetchFn.calls[1].url.searchParams.get('fields')).toBe('source,picture');
   });
 });
 
