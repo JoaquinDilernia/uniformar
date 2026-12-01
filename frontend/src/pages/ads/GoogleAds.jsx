@@ -16,6 +16,7 @@ import { AgentQuestions } from './Questions.jsx';
 import { ReportText } from './ReportText.jsx';
 import { GoogleImages } from './GoogleImages.jsx';
 import { Chat } from './Chat.jsx';
+import { GoogleReports } from './GoogleReports.jsx';
 import s from './ads.module.css';
 
 const STATUS_LABEL = { ENABLED: 'Activa', PAUSED: 'Pausada' };
@@ -41,6 +42,7 @@ export function GoogleAds({ data, canEdit, running }) {
         { value: 'summary', label: `Resumen${data.openQuestions ? ` (${data.openQuestions})` : ''}` },
         { value: 'reco', label: `Recomendaciones${data.pendingCount ? ` (${data.pendingCount})` : ''}` },
         { value: 'chat', label: 'Consultas' },
+        { value: 'reports', label: 'Reportes' },
         { value: 'images', label: 'Imágenes' },
         { value: 'settings', label: 'Ajustes' },
       ]} />
@@ -56,6 +58,9 @@ export function GoogleAds({ data, canEdit, running }) {
       {tab === 'chat' && (data.configured.google && data.configured.agent
         ? <Chat base="/gads" canEdit={canEdit} onGoToRecommendations={() => setTab('reco')} />
         : <p className="muted">Las consultas necesitan Google Ads y la clave de Claude conectados en el servidor.</p>)}
+      {tab === 'reports' && (data.configured.google
+        ? <GoogleReports canEdit={canEdit} />
+        : <p className="muted">El reporte necesita Google Ads conectado en el servidor.</p>)}
       {tab === 'images' && <GoogleImages canEdit={canEdit} />}
       {tab === 'settings' && <Settings settings={data.settings} canEdit={canEdit} />}
     </>

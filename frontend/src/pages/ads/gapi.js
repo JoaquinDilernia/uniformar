@@ -94,3 +94,28 @@ export async function downloadCrop(image, shape) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// Reporte de un período: el backend lo arma con Google Ads y lo cachea 10 min (la cuota de la API es chica)
+export const useGoogleReport = ({ since, until }) => useQuery({
+  queryKey: ['gads', 'report', since, until],
+  queryFn: () => api.get(`/gads/report?since=${since}&until=${until}`),
+  enabled: Boolean(since && until),
+  meta: { silent: true },
+  retry: false,
+});
+export function useRefreshGoogleReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ since, until }) => api.get(`/gads/report?since=${since}&until=${until}&refresh=1`),
+    meta: { success: false },
+    onSuccess: (data, { since, until }) => qc.setQueryData(['gads', 'report', since, until], data),
+  });
+}
+export function useAnalyzeGoogleReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ since, until }) => api.post('/gads/report/analysis', { since, until }).then((r) => r.analysis),
+    meta: { success: 'El agente leyó el período ✓' },
+    onSuccess: (analysis, { since, until }) => qc.setQueryData(['gads', 'report', since, until], (old) => (old ? { ...old, analysis } : old)),
+  });
+}
