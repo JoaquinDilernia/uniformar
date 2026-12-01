@@ -14,7 +14,7 @@ const report = {
   daily: [{ date: '2026-10-16', spend: 2000, conversations: 1 }, { date: '2026-10-17', spend: 3000, conversations: 2 }],
   ads: {
     count: 2,
-    best: [{ id: 'a1', name: 'Barato', adset: 'Conjunto 1', spend: 2000, conversations: 2, costPerConversation: 1000, thumbnail: null }],
+    best: [{ id: 'a1', name: 'Barato', adset: 'Conjunto 1', spend: 2000, conversations: 2, costPerConversation: 1000, thumbnail: null, media: { kind: 'video', imageUrl: 'https://t/a1.jpg', videoUrl: 'https://v/a1.mp4', previewUrl: null } }],
     worst: [{ id: 'a3', name: 'Sin nada', adset: 'Conjunto 1', spend: 4000, conversations: 0, costPerConversation: null, thumbnail: null }],
   },
   adsets: { all: [{ id: 's1', name: 'Conjunto 1', campaign: 'C', spend: 12000, conversations: 4, costPerConversation: 3000 }] },
@@ -28,7 +28,7 @@ const report = {
   organic: {
     current: { posts: 2, likes: 60, comments: 6, reach: 2200, avgReach: 1100 }, previous: { posts: 1, likes: 5, comments: 0, reach: 300, avgReach: 300 },
     byType: [{ type: 'reel', label: 'Reels', posts: 2, likes: 60, comments: 6, avgReach: 1100, avgEngagement: 33 }],
-    top: [{ id: 'm1', type: 'reel', caption: 'Equipo de Panadería Maná', thumbnail: null, permalink: 'https://ig/1', date: '2026-10-20', likes: 40, comments: 5, reach: 1500, engagementRate: 3 }],
+    top: [{ id: 'm1', type: 'reel', caption: 'Equipo de Panadería Maná', thumbnail: 'https://t/m1.jpg', mediaUrl: 'https://v/m1.mp4', permalink: 'https://ig/1', date: '2026-10-20', likes: 40, comments: 5, reach: 1500, engagementRate: 3 }],
   },
   actions: [{
     id: 'd1', title: 'Pausar anuncio caro', tool: 'pause_ad', date: '2026-10-18', byAgent: true, decidedBy: null, scope: 'Toda la cuenta', outcome: 'Bajó el costo',
@@ -76,6 +76,17 @@ describe('Reportes', () => {
     expect(await screen.findByText('Cómo nos fue')).toBeInTheDocument();
     const call = global.fetch.mock.calls.find(([u]) => u === '/api/ads/report/analysis');
     expect(JSON.parse(call[1].body)).toEqual(periodRange('7d'));
+  });
+
+  it('los anuncios y los reels se abren grandes en el visor', async () => {
+    render(<QueryClientProvider client={createQueryClient()}><Reports canEdit={false} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver Barato' }));
+    expect(screen.getByRole('dialog', { name: 'Barato' }).querySelector('video').getAttribute('src')).toBe('https://v/a1.mp4');
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ver Equipo de Panadería Maná' }));
+    const dialog = screen.getByRole('dialog', { name: 'Equipo de Panadería Maná' });
+    expect(dialog.querySelector('video').getAttribute('src')).toBe('https://v/m1.mp4');
+    expect(screen.getByRole('link', { name: /Ver en Instagram/ })).toHaveAttribute('href', 'https://ig/1');
   });
 
   it('sin permiso de edición no ofrece pedir la lectura', async () => {
