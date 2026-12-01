@@ -111,10 +111,13 @@ export async function attachMedia(meta, ads) {
   const fallback = (a) => ({ kind: 'image', imageUrl: a.thumbnail ?? null, videoUrl: null, previewUrl: null });
   let info = new Map();
   if (meta.getAdMedia && ads.length) {
+    const load = async (ids) => new Map((await meta.getAdMedia(ids)).map((x) => [x.id, x]));
     try {
-      info = new Map((await meta.getAdMedia(ads.map((a) => a.id))).map((x) => [x.id, x]));
+      info = await load(ads.map((a) => a.id));
     } catch {
-      info = new Map();
+      // con ?ids= un anuncio borrado tira el pedido entero: se piden de a uno y se saltea el que falla
+      const each = await Promise.all(ads.map((a) => load([a.id]).catch(() => new Map())));
+      info = new Map(each.flatMap((m) => [...m]));
     }
   }
   return Promise.all(ads.map(async (a) => {

@@ -193,6 +193,19 @@ describe('medios de los anuncios del reporte', () => {
     expect((await buildReport(reportMeta(), range())).ads.best[0].media.imageUrl).toBe('https://t/a1.jpg');
   });
 
+  it('si un anuncio borrado hace fallar el pedido conjunto, los demás igual traen su video', async () => {
+    const meta = reportMeta({ media: {
+      getAdMedia: async (ids) => {
+        if (ids.includes('a2')) throw new Error('Meta 100: Object with ID a2 does not exist');
+        return ids.map((id) => ({ id, creative: { video_id: `v-${id}`, thumbnail_url: `https://t/${id}.jpg` } }));
+      },
+      getVideoSource: async (id) => ({ source: `https://video/${id}.mp4` }),
+    } });
+    const r = await buildReport(meta, { since: daysAgo(6), until: artDate() });
+    expect(r.ads.best[0].media).toMatchObject({ kind: 'video', videoUrl: 'https://video/v-a1.mp4' });
+    expect(r.ads.worst.find((a) => a.id === 'a2').media).toMatchObject({ kind: 'image', videoUrl: null });
+  });
+
   it('los reels del orgánico llevan el video', () => {
     const posts = [{ id: '1', type: 'reel', caption: 'x', thumbnail: 'https://t/1.jpg', mediaUrl: 'https://v/1.mp4', permalink: 'https://ig/1', timestamp: '2026-10-20T15:00:00+0000', likes: 1, comments: 0, reach: 10 }];
     const o = organicSummary(posts, { since: '2026-10-16', until: '2026-10-22' }, { since: '2026-10-09', until: '2026-10-15' });
