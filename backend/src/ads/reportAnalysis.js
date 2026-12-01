@@ -19,9 +19,10 @@ Formato (respetalo, con estos títulos en negrita):
 **Qué probaría** — 2-3 ideas concretas a partir de lo anterior.`;
 
 // Saca lo que no aporta al análisis (miniaturas, ids) para no gastar tokens
-const forModel = (report) => JSON.stringify(report, (k, v) => (['thumbnail', 'id', 'permalink'].includes(k) ? undefined : v));
+const SKIP = new Set(['thumbnail', 'id', 'permalink', 'media', 'url', 'imageUrl', 'videoUrl', 'previewUrl', 'mediaUrl', 'finalUrl']);
+const forModel = (report) => JSON.stringify(report, (k, v) => (SKIP.has(k) ? undefined : v));
 
-export function createReportAnalyst({ anthropic, model = DEFAULT_MODEL }) {
+export function createReportAnalyst({ anthropic, model = DEFAULT_MODEL, system = SYSTEM }) {
   return async function analyze(report, { businessNotes = '', learnings = [] } = {}) {
     const content = [
       `Reporte del ${report.range.since} al ${report.range.until}:`,
@@ -36,7 +37,7 @@ export function createReportAnalyst({ anthropic, model = DEFAULT_MODEL }) {
       output_config: { effort: 'medium' },
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: SYSTEM,
+      system,
       messages: [{ role: 'user', content }],
     }).finalMessage();
     if (resp.stop_reason === 'refusal') throw new Error('El modelo no pudo completar el análisis.');

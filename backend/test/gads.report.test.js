@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createTestContext } from './helpers/testApp.js';
+import { config, fakeAnthropic } from './helpers/adsFakes.js';
 import { addDays, artDate, daysAgo } from '../src/ads/metrics.js';
 import { buildGoogleReport, decisionCampaign } from '../src/gads/report.js';
 
@@ -98,5 +100,48 @@ describe('reporte de Google', () => {
     expect(decisionCampaign({ input: { ad_group_id: '21' } }, groups)).toBe('11');
     expect(decisionCampaign({ input: {}, result: { campaign_id: '99' } }, groups)).toBe('99');
     expect(decisionCampaign({ input: { ad_group_id: '77' } }, groups)).toBeNull();
+  });
+});
+
+describe('rutas del reporte de Google', () => {
+  let ctx, admin, equipo, gads;
+  const q = () => `since=${daysAgo(6)}&until=${artDate()}`;
+  beforeAll(async () => {
+    gads = reportGads();
+    const anthropic = fakeAnthropic([{ stop_reason: 'end_turn', content: [{ type: 'text', text: '**Cómo nos fue** en Google' }] }]);
+    ctx = await createTestContext({ ads: { anthropic, gads, config } });
+    admin = (await ctx.asUser({ template: 'admin' })).agent;
+    equipo = (await ctx.asUser({ template: 'equipo', permissions: { ads: 'view' } })).agent;
+  });
+  afterAll(() => ctx.close());
+
+  it('devuelve el reporte sin lectura todavía', async () => {
+    const { status, body } = await equipo.get(`/api/gads/report?${q()}`);
+    expect(status).toBe(200);
+    expect(body.report.totals.current.leads).toBe(7);
+    expect(body.analysis).toBeNull();
+    expect(body.canAnalyze).toBe(true);
+  });
+
+  it('cachea por período y valida las fechas', async () => {
+    const before = gads.queries.length;
+    await equipo.get(`/api/gads/report?${q()}`);
+    expect(gads.queries.length).toBe(before);
+    expect((await equipo.get(`/api/gads/report?since=${artDate()}&until=${daysAgo(3)}`)).status).toBe(400);
+    expect((await equipo.get(`/api/gads/report?since=${daysAgo(1)}&until=${addDays(artDate(), 2)}`)).status).toBe(400);
+  });
+
+  it('el agente lee el período de Google y no aparece en Meta', async () => {
+    expect((await equipo.post('/api/gads/report/analysis').send({ since: daysAgo(6), until: artDate() })).status).toBe(403);
+    const { status, body } = await admin.post('/api/gads/report/analysis').send({ since: daysAgo(6), until: artDate() });
+    expect(status).toBe(200);
+    expect(body.analysis.text).toBe('**Cómo nos fue** en Google');
+    const sent = fakeAnthropic.lastParams;
+    expect(sent.system).toMatch(/Google Ads/);
+    expect(sent.messages[0].content).toContain('"costPerLead":1000');
+    expect(sent.messages[0].content).not.toContain('https://g/501.jpg');
+    expect((await equipo.get(`/api/gads/report?${q()}`)).body.analysis.text).toBe('**Cómo nos fue** en Google');
+    const { createAdsRepo } = await import('../src/repo/ads.js');
+    expect(await createAdsRepo(ctx.db).latestReportAnalysis(daysAgo(6), artDate())).toBeFalsy();
   });
 });

@@ -30,6 +30,7 @@ import { createGoogleExecutor } from './gads/executor.js';
 import { createGoogleAgentRunner } from './gads/agent.js';
 import { createGoogleImages } from './gads/images.js';
 import { createGoogleChat } from './gads/chat.js';
+import { GOOGLE_REPORT_SYSTEM } from './gads/reportAnalysis.js';
 
 // ads (opcional): { meta, anthropic, config, model, gads } — sin meta/anthropic/gads la sección Pauta avisa qué falta
 export function buildApp({ db, jwtSecret, storage, corsOrigin, staticDir, publicBaseUrl, loginLimit = 10, webLimit = 8, ads = {} }) {
@@ -54,6 +55,7 @@ export function buildApp({ db, jwtSecret, storage, corsOrigin, staticDir, public
   const igPublisher = ads.meta && adsConfig.igUserId ? createIgPublisher({ db, meta: ads.meta, files, igUserId: adsConfig.igUserId, publicBaseUrl }) : null;
   const analyzeReport = ads.meta && ads.anthropic ? createReportAnalyst({ anthropic: ads.anthropic, model: ads.model }) : null;
   const gadsRepo = createAdsRepo(db, { platform: 'google' });
+  const analyzeGoogleReport = ads.gads && ads.anthropic ? createReportAnalyst({ anthropic: ads.anthropic, model: ads.model, system: GOOGLE_REPORT_SYSTEM }) : null;
   const gadsImages = createGoogleImages({ db, files });
   const gadsExecute = ads.gads ? createGoogleExecutor({ gads: ads.gads, images: gadsImages }) : null;
   const startGoogleRun = ads.gads && ads.anthropic
@@ -79,7 +81,7 @@ export function buildApp({ db, jwtSecret, storage, corsOrigin, staticDir, public
   api.use(createProjectsRouter({ db, projectsRepo, activityRepo, files }));
   api.use(createHomeRouter({ homeRepo: createHomeRepo(db), storage }));
   api.use(createWebRouter({ webRepo }));
-  api.use(createGoogleAdsRouter({ repo: gadsRepo, gads: ads.gads, startRun: startGoogleRun, execute: gadsExecute, images: gadsImages, chatReply: googleChatReply }));
+  api.use(createGoogleAdsRouter({ repo: gadsRepo, gads: ads.gads, startRun: startGoogleRun, execute: gadsExecute, images: gadsImages, chatReply: googleChatReply, analyzeReport: analyzeGoogleReport }));
   api.use(createAdsRouter({ repo: adsRepo, meta: ads.meta, startRun, execute, config: adsConfig, files, analyzeReport, chatReply }));
 
   const app = createApp({

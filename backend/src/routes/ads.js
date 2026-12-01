@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { dateStr, parse, uuid } from '../lib/validate.js';
-import { AppError, badRequest } from '../lib/errors.js';
+import { parse, uuid } from '../lib/validate.js';
+import { parseRange } from '../lib/reportRange.js';
+import { AppError } from '../lib/errors.js';
 import { requirePermission } from '../services/permissions.js';
 import { buildSnapshot } from '../ads/snapshot.js';
 import { buildReport } from '../ads/report.js';
-import { artDate, daysBetween } from '../ads/metrics.js';
 import { loadIgPosts } from '../ads/igPosts.js';
 import { mountChatRoutes } from './chats.js';
 
@@ -32,20 +32,9 @@ const answerSchema = z.object({
   analyze: z.boolean().default(false),
 });
 
-const rangeSchema = z.object({ since: dateStr, until: dateStr });
-const MAX_REPORT_DAYS = 93;
-
 const LEVEL_LABEL = { campaign: 'la campaña', adset: 'el conjunto', ad: 'el anuncio' };
 const SNAPSHOT_TTL_MS = 5 * 60_000;
 const REPORT_TTL_MS = 15 * 60_000;
-
-function parseRange(data) {
-  const { since, until } = parse(rangeSchema, data);
-  if (since > until) throw badRequest('La fecha de inicio tiene que ser anterior a la de fin.');
-  if (until > artDate()) throw badRequest('El período no puede terminar en el futuro.');
-  if (daysBetween(since, until) > MAX_REPORT_DAYS) throw badRequest(`El período puede tener hasta ${MAX_REPORT_DAYS} días.`);
-  return { since, until };
-}
 
 export function createAdsRouter({ repo, meta, startRun, execute, config, files, analyzeReport, chatReply }) {
   const r = Router();

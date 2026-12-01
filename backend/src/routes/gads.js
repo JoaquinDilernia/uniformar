@@ -4,6 +4,8 @@ import { parse, uuid } from '../lib/validate.js';
 import { AppError } from '../lib/errors.js';
 import { requirePermission } from '../services/permissions.js';
 import { buildGoogleSnapshot } from '../gads/snapshot.js';
+import { buildGoogleReport } from '../gads/report.js';
+import { parseRange } from '../lib/reportRange.js';
 import { projectMonth } from '../gads/agent.js';
 import { mountChatRoutes } from './chats.js';
 
@@ -17,10 +19,11 @@ const statusSchema = z.object({
   level: z.enum(['campaign', 'ad_group']), status: z.enum(['ENABLED', 'PAUSED']), name: z.string().max(200).default(''),
 });
 const SNAPSHOT_TTL_MS = 10 * 60_000;
+const REPORT_TTL_MS = 10 * 60_000;
 const LEVEL_LABEL = { campaign: 'la campaña', ad_group: 'el grupo' };
 
 // Agente de Google Ads (mismo permiso que la sección Pauta)
-export function createGoogleAdsRouter({ repo, gads, startRun, execute, images, chatReply }) {
+export function createGoogleAdsRouter({ repo, gads, startRun, execute, images, chatReply, analyzeReport }) {
   const r = Router();
   const view = requirePermission('ads', 'view');
   const edit = requirePermission('ads', 'edit');
@@ -41,7 +44,19 @@ export function createGoogleAdsRouter({ repo, gads, startRun, execute, images, c
     cache = { at: Date.now(), data };
     return data;
   }
-  const invalidate = () => { cache = null; };
+  // Un reporte son 7 consultas a Google: se cachea por período
+  const reportCache = new Map();
+  async function report({ since, until }, force) {
+    const key = `${since}|${until}`;
+    const hit = reportCache.get(key);
+    if (!force && hit && Date.now() - hit.at < REPORT_TTL_MS) return hit.data;
+    const decisions = await repo.listDecisions({ status: 'executed', limit: 200 });
+    const data = await buildGoogleReport(gads, { since, until }, { decisions });
+    if (reportCache.size > 20) reportCache.clear();
+    reportCache.set(key, { at: Date.now(), data });
+    return data;
+  }
+  const invalidate = () => { cache = null; reportCache.clear(); };
 
   r.get('/gads/overview', view, async (req, res) => {
     const [settings, runs, pending, openQuestions] = await Promise.all([
@@ -61,6 +76,32 @@ export function createGoogleAdsRouter({ repo, gads, startRun, execute, images, c
       settings, lastRun: runs[0] ?? null, pendingCount: pending.length, openQuestions,
       snapshot: snap, projectedMonth: snap ? projectMonth(snap) : null, googleError,
     });
+  });
+
+  r.get('/gads/report', view, needGoogle, async (req, res) => {
+    const range = parseRange(req.query);
+    let data;
+    try {
+      data = await report(range, req.query.refresh === '1');
+    } catch (err) {
+      throw new AppError(502, 'GOOGLE_ERROR', `Google no respondió: ${err.message}`);
+    }
+    res.json({ report: data, analysis: (await repo.latestReportAnalysis(range.since, range.until)) ?? null, canAnalyze: Boolean(analyzeReport) });
+  });
+
+  // La lectura del agente sobre el período: tarda unos segundos y queda guardada (separada de la de Meta)
+  r.post('/gads/report/analysis', edit, needGoogle, async (req, res) => {
+    if (!analyzeReport) throw new AppError(503, 'AGENT_NOT_CONFIGURED', 'Falta la clave de Claude (ANTHROPIC_API_KEY) en el servidor.');
+    const range = parseRange(req.body);
+    const [data, settings, learnings] = await Promise.all([report(range), repo.getSettings(), repo.listLearnings({ activeOnly: true })]);
+    let text;
+    try {
+      text = await analyzeReport(data, { businessNotes: settings.business_notes, learnings });
+    } catch (err) {
+      throw new AppError(502, 'AGENT_ERROR', `El agente no pudo analizar: ${err.message}`);
+    }
+    await repo.addReportAnalysis({ ...range, text, userId: req.user.id });
+    res.json({ analysis: await repo.latestReportAnalysis(range.since, range.until) });
   });
 
   r.post('/gads/objects/:id/status', edit, needGoogle, async (req, res) => {
