@@ -45,12 +45,15 @@ export function groupBreakdown(kind, rows) {
 
 // Mejores: los que traen conversaciones al menor costo. Peores: los que gastaron al menos lo que
 // cuesta una conversación promedio y rinden peor (o no trajeron ninguna).
-export function rank(items, avgCost, n = 3) {
-  const best = items.filter((i) => i.conversations > 0 && (avgCost == null || i.costPerConversation <= avgCost))
-    .sort((a, b) => a.costPerConversation - b.costPerConversation || b.conversations - a.conversations)
+// metric: qué resultado se mide (Meta: conversaciones; Google: consultas = leads)
+const META_METRIC = { count: 'conversations', cost: 'costPerConversation' };
+export function rank(items, avgCost, n = 3, metric = META_METRIC) {
+  const { count: k, cost: c } = metric;
+  const best = items.filter((i) => i[k] > 0 && (avgCost == null || i[c] <= avgCost))
+    .sort((a, b) => a[c] - b[c] || b[k] - a[k])
     .slice(0, n);
   const bestIds = new Set(best.map((i) => i.id));
-  const cost = (i) => (i.conversations > 0 ? i.costPerConversation : Infinity);
+  const cost = (i) => (i[k] > 0 ? i[c] : Infinity);
   const worst = items.filter((i) => !bestIds.has(i.id) && i.spend > 0 && i.spend >= (avgCost ?? 0))
     .filter((i) => avgCost == null || cost(i) > avgCost)
     .sort((a, b) => cost(b) - cost(a) || b.spend - a.spend)
@@ -68,11 +71,11 @@ function fillDays(since, until, rows) {
   return out;
 }
 
-const windowTotals = (days, from, to) => {
+const windowTotals = (days, from, to, { count, cost } = META_METRIC) => {
   const ds = days.filter((d) => d.date >= from && d.date <= to);
   const spend = ds.reduce((a, d) => a + d.spend, 0);
-  const conversations = ds.reduce((a, d) => a + d.conversations, 0);
-  return { days: ds.length, spend, conversations, costPerConversation: conversations > 0 ? Math.round(spend / conversations) : null };
+  const n = ds.reduce((a, d) => a + d[count], 0);
+  return { days: ds.length, spend, [count]: n, [cost]: n > 0 ? Math.round(spend / n) : null };
 };
 
 // Sobre qué conjunto actuó la decisión (si fue sobre un conjunto que tiene datos); si no, se mide la cuenta
@@ -83,18 +86,22 @@ function decisionAdset(d, adsetSeries) {
 
 // Antes y después de cada acción ejecutada en el período: 7 días previos contra los días siguientes
 // (hasta 7). Los números son de Meta; el texto "outcome" es la lectura que dejó el agente.
-export function decisionImpact(decisions, { accountDays, adsetSeries, adsetNames, today }) {
+// adsetSeries/adsetNames: series por objeto (en Meta conjuntos; en Google campañas, con scopeOf y scopeLabel propios)
+export function decisionImpact(decisions, {
+  accountDays, adsetSeries, adsetNames, today, scopeOf = (d) => decisionAdset(d, adsetSeries), scopeLabel = 'Conjunto', metric = META_METRIC,
+}) {
   return decisions.map((d) => {
     const date = artDate(new Date(d.decided_at ?? d.created_at));
-    const adsetId = decisionAdset(d, adsetSeries);
+    const found = scopeOf(d);
+    const adsetId = found && adsetSeries.has(found) ? found : null;
     const series = adsetId ? adsetSeries.get(adsetId) : accountDays;
     const afterEnd = addDays(date, 6) < today ? addDays(date, 6) : today;
     return {
       id: d.id, title: d.title, tool: d.tool, date, byAgent: Boolean(d.run_id), decidedBy: d.decided_by_name ?? null, outcome: d.outcome ?? null,
-      scope: adsetId ? `Conjunto ${adsetNames.get(adsetId) ?? adsetId}` : 'Toda la cuenta',
-      before: windowTotals(series, addDays(date, -7), addDays(date, -1)),
+      scope: adsetId ? `${scopeLabel} ${adsetNames.get(adsetId) ?? adsetId}` : 'Toda la cuenta',
+      before: windowTotals(series, addDays(date, -7), addDays(date, -1), metric),
       // el día de la acción no cuenta: el cambio entra a mitad de día
-      after: date < today ? windowTotals(series, addDays(date, 1), afterEnd) : null,
+      after: date < today ? windowTotals(series, addDays(date, 1), afterEnd, metric) : null,
     };
   });
 }

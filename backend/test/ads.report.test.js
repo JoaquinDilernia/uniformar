@@ -93,6 +93,33 @@ describe('cálculos del reporte', () => {
     });
   });
 
+  it('el ranking sirve con otra métrica (consultas de Google)', () => {
+    const items = [
+      { id: '1', spend: 2000, leads: 2, costPerLead: 1000 },
+      { id: '2', spend: 6000, leads: 1, costPerLead: 6000 },
+      { id: '3', spend: 4000, leads: 0, costPerLead: null },
+    ];
+    const { best, worst } = rank(items, 3000, 3, { count: 'leads', cost: 'costPerLead' });
+    expect(best.map((i) => i.id)).toEqual(['1']);
+    expect(worst.map((i) => i.id)).toEqual(['3', '2']);
+  });
+
+  it('el antes y después sirve con otra métrica y otro alcance', () => {
+    const days = Array.from({ length: 21 }, (_, i) => ({ date: addDays('2026-10-01', i), spend: 1000, leads: 1 }));
+    const [impact] = decisionImpact(
+      [{ id: 'd1', title: 'Negativas', tool: 'add_negative_keywords', run_id: 'r1', input: { target_id: 'g1' }, decided_at: '2026-10-10T15:00:00Z' }],
+      {
+        accountDays: days, adsetSeries: new Map([['c1', days]]), adsetNames: new Map([['c1', 'Búsqueda']]), today: '2026-10-21',
+        scopeOf: (d) => (d.input.target_id === 'g1' ? 'c1' : null), scopeLabel: 'Campaña', metric: { count: 'leads', cost: 'costPerLead' },
+      },
+    );
+    expect(impact).toMatchObject({
+      scope: 'Campaña Búsqueda',
+      before: { days: 7, spend: 7000, leads: 7, costPerLead: 1000 },
+      after: { days: 6, spend: 6000, leads: 6, costPerLead: 1000 },
+    });
+  });
+
   it('resume el orgánico de Instagram del período contra el anterior', () => {
     const p = (id, type, timestamp, likes, comments, reach) => ({ id, type, caption: `post ${id}`, thumbnail: null, permalink: `https://ig/${id}`, timestamp, likes, comments, reach });
     const posts = [
@@ -182,5 +209,14 @@ describe('rutas del reporte', () => {
     expect(sent).toContain('"costPerConversation":3000');
     expect(sent).not.toContain('thumbnail');
     expect((await equipo.get(`/api/ads/report?${q()}`)).body.analysis.text).toBe('**Cómo nos fue** bien');
+  });
+
+  it('las lecturas guardadas se separan por plataforma', async () => {
+    const { createAdsRepo } = await import('../src/repo/ads.js');
+    const since = '2026-01-01';
+    const until = '2026-01-07';
+    await createAdsRepo(ctx.db, { platform: 'google' }).addReportAnalysis({ since, until, text: 'de Google' });
+    expect(await createAdsRepo(ctx.db).latestReportAnalysis(since, until)).toBeFalsy();
+    expect((await createAdsRepo(ctx.db, { platform: 'google' }).latestReportAnalysis(since, until)).text).toBe('de Google');
   });
 });
