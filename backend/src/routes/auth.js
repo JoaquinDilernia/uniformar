@@ -4,7 +4,9 @@ import { rateLimit } from 'express-rate-limit';
 import { parse } from '../lib/validate.js';
 import { AppError, badRequest } from '../lib/errors.js';
 import { toPublicUser } from '../repo/users.js';
-import { verifyPassword, hashPassword, signSession } from '../services/auth.js';
+import { verifyPassword, hashPassword, signSession, generateTempPassword } from '../services/auth.js';
+import { esStaffEmail, verificarStaff } from '../services/techdiStaff.js';
+import { TEMPLATES } from '../services/permissions.js';
 
 const loginSchema = z.object({
   email: z.string().trim().email(),
@@ -17,7 +19,7 @@ const changeSchema = z.object({
 export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color inválido');
 const meSchema = z.object({ name: z.string().trim().min(1).max(60).optional(), avatar_color: colorSchema.optional() });
 
-export function createAuthRouter({ usersRepo, secret, authenticate, loginLimit }) {
+export function createAuthRouter({ usersRepo, secret, authenticate, loginLimit, verifyStaff = verificarStaff }) {
   const r = Router();
 
   const limiter = rateLimit({
@@ -32,6 +34,20 @@ export function createAuthRouter({ usersRepo, secret, authenticate, loginLimit }
 
   r.post('/login', limiter, async (req, res) => {
     const { email, password } = parse(loginSchema, req.body);
+    // Equipo TechDI: clave central (BOT-TECHDI). Si no la confirma, sigue el login normal.
+    if (esStaffEmail(email)) {
+      const st = await verifyStaff(email, password);
+      if (st) {
+        const staff = await usersRepo.provisionStaff({
+          email: st.email, name: st.name,
+          passwordHash: await hashPassword(generateTempPassword(32)),
+          permissions: TEMPLATES.admin.permissions,
+        });
+        await usersRepo.touchLogin(staff.id);
+        const fresh = await usersRepo.findById(staff.id);
+        return res.json({ user: toPublicUser(fresh), token: signSession(fresh, secret) });
+      }
+    }
     const user = await usersRepo.findByEmail(email);
     const ok = user && user.is_active && (await verifyPassword(password, user.password_hash));
     if (!ok) throw new AppError(401, 'INVALID_CREDENTIALS', 'Email o contraseña incorrectos');

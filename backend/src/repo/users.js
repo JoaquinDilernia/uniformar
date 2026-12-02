@@ -34,12 +34,12 @@ export function createUsersRepo(db) {
   const findByEmail = (email) => one('SELECT * FROM users WHERE lower(email) = lower($1)', [email.trim()]);
 
   async function list() {
-    const { rows } = await db.query('SELECT * FROM users ORDER BY is_active DESC, lower(name)');
+    const { rows } = await db.query('SELECT * FROM users WHERE NOT is_staff ORDER BY is_active DESC, lower(name)');
     return hydrate(rows);
   }
 
   async function directory() {
-    const { rows } = await db.query('SELECT id, name, avatar_color FROM users WHERE is_active ORDER BY lower(name)');
+    const { rows } = await db.query('SELECT id, name, avatar_color FROM users WHERE is_active AND NOT is_staff ORDER BY lower(name)');
     return rows;
   }
 
@@ -81,9 +81,21 @@ export function createUsersRepo(db) {
   }
 
   async function countActiveManagers(excludeId) {
-    const { rows } = await db.query('SELECT count(*)::int AS n FROM users WHERE is_active AND manage_users AND id <> $1', [excludeId]);
+    const { rows } = await db.query('SELECT count(*)::int AS n FROM users WHERE is_active AND manage_users AND NOT is_staff AND id <> $1', [excludeId]);
     return rows[0].n;
   }
 
-  return { findById, findByEmail, list, directory, create, update, setPermissions, setPassword, touchLogin, countActiveManagers };
+  // Cuenta TechDI (acceso unificado): se crea o actualiza al entrar, con acceso total y oculta.
+  async function provisionStaff({ email, name, passwordHash, permissions }) {
+    const existing = await findByEmail(email);
+    const id = existing?.id ?? (await create({ email, name, passwordHash, mustChangePassword: false, canDelete: true, manageUsers: true, permissions })).id;
+    await db.query(
+      'UPDATE users SET is_staff = true, is_active = true, can_delete = true, manage_users = true, must_change_password = false WHERE id = $1',
+      [id],
+    );
+    await setPermissions(id, permissions);
+    return findById(id);
+  }
+
+  return { provisionStaff, findById, findByEmail, list, directory, create, update, setPermissions, setPassword, touchLogin, countActiveManagers };
 }

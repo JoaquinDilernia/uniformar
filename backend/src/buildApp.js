@@ -33,7 +33,7 @@ import { createGoogleChat } from './gads/chat.js';
 import { GOOGLE_REPORT_SYSTEM } from './gads/reportAnalysis.js';
 
 // ads (opcional): { meta, anthropic, config, model, gads } — sin meta/anthropic/gads la sección Pauta avisa qué falta
-export function buildApp({ db, jwtSecret, storage, corsOrigin, staticDir, publicBaseUrl, loginLimit = 10, webLimit = 8, ads = {} }) {
+export function buildApp({ db, jwtSecret, storage, corsOrigin, staticDir, publicBaseUrl, loginLimit = 10, webLimit = 8, ads = {}, verifyStaff }) {
   if (!jwtSecret) throw new Error('Falta jwtSecret');
   if (!storage) throw new Error('Falta storage');
 
@@ -67,7 +67,7 @@ export function buildApp({ db, jwtSecret, storage, corsOrigin, staticDir, public
     : null;
 
   const api = Router();
-  api.use('/auth', createAuthRouter({ usersRepo, secret: jwtSecret, authenticate, loginLimit }));
+  api.use('/auth', createAuthRouter({ usersRepo, secret: jwtSecret, authenticate, loginLimit, ...(verifyStaff && { verifyStaff }) }));
   api.use(createPublicFilesRouter({ files }));
   // Formulario de cotización y reseñas de la web pública (sin sesión)
   api.use(createPublicWebRouter({ webRepo, limit: webLimit }));
