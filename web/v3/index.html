@@ -298,6 +298,9 @@ html.has-intro{--intro-d:1.65s}
 <!-- Google Ads: mide las consultas (clic a WhatsApp y Cotizá enviado) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18572131243"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-18572131243');</script>
+<!-- Meta Pixel (Uniform.ar Web): visitas, consultas por WhatsApp/mail y Cotizá enviado -->
+<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','2596975344154718');fbq('track','PageView');</script>
+<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=2596975344154718&ev=PageView&noscript=1"></noscript>
 </head>
 <body>
 
@@ -524,7 +527,14 @@ const WA = '5491173538181';
    WhatsApp se abre en otra pestaña y el aviso va por beacon: si la página se descargaba antes de mandarlo, la conversión se perdía. */
 const conv = label => { try { gtag('event','conversion',{send_to:'AW-18572131243/'+label, transport_type:'beacon'}); } catch(_){} };
 document.querySelectorAll('a[href*="wa.me/"]').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
-document.addEventListener('click', e => { if (e.target.closest && e.target.closest('a[href*="wa.me/"]')) conv('8AA7CJj90LkdEKv38JdF'); });
+/* Meta Pixel: WhatsApp y mail cuentan como Contact; el Cotizá enviado como Lead (con la cantidad). */
+const px = (ev, data) => { try { fbq('track', ev, data); } catch(_){} };
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href*="wa.me/"], a[href^="mailto:"]');
+  if (!a) return;
+  if (a.href.startsWith('mailto:')) { px('Contact', { content_name: 'Mail' }); return; }
+  conv('8AA7CJj90LkdEKv38JdF'); px('Contact', { content_name: 'WhatsApp' });
+});
 const TINTS = ['#E9DDE3','#E6E2DC','#DCE3E8','#E8E4D8','#DDE5DD','#EDE0D6'];
 
 // Prendas colgadas en el perchero: [archivo, nombre, ancho en px]
@@ -630,6 +640,7 @@ document.getElementById('qform').addEventListener('submit',e=>{
   send('quotes', { name:f.get('nombre'), company:f.get('empresa'), phone:f.get('telefono'), rubro:f.get('rubro'), quantity:f.get('cantidad'), message:f.get('msg'), source:location.hostname, website:f.get('website') }).catch(()=>{});
   const txt = `Hola! Quiero cotizar uniformes.\nNombre: ${f.get('nombre')}\nEmpresa: ${f.get('empresa')}\nRubro: ${f.get('rubro')}\nCantidad aprox.: ${f.get('cantidad')||'-'}\n${f.get('msg')||''}`;
   conv('BacgCJv90LkdEKv38JdF');
+  px('Lead', { content_name: 'Cotiza', content_category: f.get('rubro') || '', num_items: parseInt(String(f.get('cantidad') || '').replace(/\D/g, ''), 10) || 0 });
   window.open(`https://wa.me/${WA}?text=${encodeURIComponent(txt)}`,'_blank');
 });
 
