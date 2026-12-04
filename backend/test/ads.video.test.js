@@ -41,7 +41,8 @@ describe('piezas con video', () => {
     expect(Buffer.isBuffer(up.buffer)).toBe(true);
     expect(meta.calls).toContainEqual(['waitVideoReady', 'vid1']);
     const spec = meta.calls.find((c) => c[0] === 'createCreative')[1];
-    expect(spec.asset_feed_spec.videos[0]).toMatchObject({ video_id: 'vid1', thumbnail_url: 'https://t/thumb.jpg' });
+    // La portada va por hash (la URL del CDN de Facebook vence y el anuncio queda con "Imagen no encontrada")
+    expect(spec.asset_feed_spec.videos[0]).toEqual({ video_id: 'vid1', thumbnail_hash: 'thumbhash-vid1', adlabels: [{ name: 'story' }] });
   });
 
   it('publicar dos veces a la vez (reintento mientras Meta procesa) crea un solo anuncio', async () => {

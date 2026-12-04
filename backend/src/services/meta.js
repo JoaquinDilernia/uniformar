@@ -106,6 +106,15 @@ export function createMetaClient({ accessToken, accountId, fetchFn = fetch, retr
       const { data = [] } = await req(`${videoId}/thumbnails`);
       return (data.find((t) => t.is_preferred) ?? data[0])?.uri ?? null;
     },
+    // La URL de la portada es del CDN de Facebook y vence a los pocos días: si el anuncio la referencia por URL,
+    // Meta lo marca después con "Imagen no encontrada" y deja de salir. Se sube como imagen de la cuenta (hash, no vence).
+    async videoThumbnailHash(videoId) {
+      const uri = await this.videoThumbnail(videoId);
+      if (!uri) return null;
+      const res = await fetchFn(uri);
+      if (!res.ok) throw new Error(`No se pudo bajar la portada del video ${videoId} (${res.status})`);
+      return this.uploadImage(Buffer.from(await res.arrayBuffer()));
+    },
     createCreative: (spec) => req(`${accountId}/adcreatives`, { method: 'POST', body: spec }),
     createAd: ({ name, adsetId, creativeId, status }) =>
       req(`${accountId}/ads`, { method: 'POST', body: { name, adset_id: adsetId, creative: { creative_id: creativeId }, status } }),

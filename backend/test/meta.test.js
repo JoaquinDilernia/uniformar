@@ -105,4 +105,19 @@ describe('videos', () => {
     expect(await meta.videoThumbnail('v1')).toBe('https://t/b.jpg');
     expect(fetchFn.calls[0].url.pathname).toBe('/v23.0/v1/thumbnails');
   });
+
+  it('portada del video subida como imagen de la cuenta (hash que no vence)', async () => {
+    const calls = [];
+    const fetchFn = async (url, opts = {}) => {
+      const u = new URL(url);
+      calls.push({ u, opts });
+      if (u.hostname === 'cdn.fb') return new Response(new Uint8Array([1, 2, 3]));
+      if (u.pathname.endsWith('/thumbnails')) return new Response(JSON.stringify({ data: [{ uri: 'https://cdn.fb/t.jpg', is_preferred: true }] }));
+      return new Response(JSON.stringify({ images: { 'bytes': { hash: 'abc123' } } }));
+    };
+    const meta = createMetaClient({ accessToken: 't', accountId: 'act_1', fetchFn, retryDelayMs: 0 });
+    expect(await meta.videoThumbnailHash('v1')).toBe('abc123');
+    const upload = calls.find((c) => c.u.pathname === '/v23.0/act_1/adimages');
+    expect(JSON.parse(upload.opts.body).bytes).toBe(Buffer.from([1, 2, 3]).toString('base64'));
+  });
 });

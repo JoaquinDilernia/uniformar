@@ -24,13 +24,15 @@ const POSITIONS = {
   story: { publisher_platforms: ['facebook', 'instagram'], facebook_positions: ['story'], instagram_positions: ['story'] },
 };
 
-// feed/story: { type: 'image', hash } | { type: 'video', videoId, thumbnailUrl }
+// feed/story: { type: 'image', hash } | { type: 'video', videoId, thumbnailHash?, thumbnailUrl? }
+// La portada va por hash cuando está: la URL del CDN de Facebook vence y el anuncio queda con "Imagen no encontrada".
+const thumbOf = (m, hashKey, urlKey) => (m.thumbnailHash ? { [hashKey]: m.thumbnailHash } : { [urlKey]: m.thumbnailUrl });
 export function buildWhatsappCreativeSpec({ name, pageId, igUserId, message, headline, feed, story }) {
   const identity = { page_id: pageId, ...(igUserId ? { instagram_user_id: igUserId } : {}) };
   if (!story) {
     const data = feed.type === 'image'
       ? { link_data: { link: WHATSAPP_LINK, message, ...(headline ? { name: headline } : {}), image_hash: feed.hash, call_to_action: { type: 'WHATSAPP_MESSAGE', value: { app_destination: 'WHATSAPP' } } } }
-      : { video_data: { video_id: feed.videoId, image_url: feed.thumbnailUrl, message, ...(headline ? { title: headline } : {}), call_to_action: CTA } };
+      : { video_data: { video_id: feed.videoId, ...thumbOf(feed, 'image_hash', 'image_url'), message, ...(headline ? { title: headline } : {}), call_to_action: CTA } };
     return { name, object_story_spec: { ...identity, ...data }, degrees_of_freedom_spec: NO_AI_ENHANCEMENTS };
   }
 
@@ -41,7 +43,7 @@ export function buildWhatsappCreativeSpec({ name, pageId, igUserId, message, hea
       images.push({ hash: media.hash, adlabels: [{ name: label }] });
       return { customization_spec: POSITIONS[label], image_label: { name: label } };
     }
-    videos.push({ video_id: media.videoId, thumbnail_url: media.thumbnailUrl, adlabels: [{ name: label }] });
+    videos.push({ video_id: media.videoId, ...thumbOf(media, 'thumbnail_hash', 'thumbnail_url'), adlabels: [{ name: label }] });
     return { customization_spec: POSITIONS[label], video_label: { name: label } };
   };
   const rules = [rule(feed, 'feed'), rule(story, 'story')];

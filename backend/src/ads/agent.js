@@ -52,7 +52,7 @@ export function createExecutor({ meta, repo, files, config }) {
         ? await meta.uploadVideo({ fileUrl: f.url, name: videoName })
         : await meta.uploadVideo({ buffer: await files.read(await files.get(f.id)), name: videoName });
       await meta.waitVideoReady(videoId);
-      return { type: 'video', videoId, thumbnailUrl: await meta.videoThumbnail(videoId) };
+      return { type: 'video', videoId, thumbnailHash: await meta.videoThumbnailHash(videoId) };
     };
     const [feed, story] = await Promise.all([toMeta(feedFile), storyFile ? toMeta(storyFile) : null]);
     const name = buildAdName({ adsetName: adsetName || adsetId, creativeName: creative.name, date: artDate() });

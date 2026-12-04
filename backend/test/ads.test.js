@@ -59,6 +59,11 @@ describe('métricas y piezas', () => {
     expect(placed.asset_feed_spec.asset_customization_rules[1].image_label).toEqual({ name: 'story' });
     expect(placed.asset_feed_spec.videos).toBeUndefined();
 
+    const hashed = buildWhatsappCreativeSpec({ ...base, feed: { type: 'video', videoId: 'v1', thumbnailHash: 'th1' }, story: { type: 'video', videoId: 'v2', thumbnailHash: 'th2' } });
+    expect(hashed.asset_feed_spec.videos.map((v) => v.thumbnail_hash)).toEqual(['th1', 'th2']);
+    expect(hashed.asset_feed_spec.videos[0].thumbnail_url).toBeUndefined();
+    expect(buildWhatsappCreativeSpec({ ...base, feed: { type: 'video', videoId: 'v1', thumbnailHash: 'th1' } }).object_story_spec.video_data).toMatchObject({ image_hash: 'th1' });
+
     const videos = buildWhatsappCreativeSpec({ ...base, feed: vid('v1'), story: vid('v2') });
     expect(videos.asset_feed_spec.ad_formats).toEqual(['SINGLE_VIDEO']);
     expect(videos.asset_feed_spec.videos).toEqual([
